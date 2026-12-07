@@ -1,0 +1,15 @@
+{
+    "name": "codelens-ai",
+    "description": "AI-powered codebase understanding platform",
+    "type": "project",
+    "license": "proprietary",
+    "require": {
+        "php": ">=8.0"
+    },
+    "autoload": {
+        "psr-4": {}
+    },
+    "config": {
+        "sort-packages": true
+    }
+}

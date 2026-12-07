@@ -1,0 +1,12 @@
+# CodeLens AI
+
+/vendor/
+/storage/uploads/*
+/storage/projects/*
+/storage/cache/*
+/storage/logs/*
+!/storage/**/.gitkeep
+/config/secrets.php
+*.log
+.DS_Store
+Thumbs.db

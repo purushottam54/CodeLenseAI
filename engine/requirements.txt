@@ -1,0 +1,10 @@
+# CodeLens AI — Python Analysis Engine Dependencies
+# Install: pip install -r requirements.txt
+
+tree-sitter>=0.20
+tree-sitter-python>=0.21
+tree-sitter-javascript>=0.21
+tree-sitter-typescript>=0.21
+tree-sitter-php>=0.21
+networkx>=3.0
+radon>=6.0

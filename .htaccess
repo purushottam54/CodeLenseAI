@@ -1,0 +1,25 @@
+# CodeLens AI — Root .htaccess
+# Security headers + block direct access to sensitive directories
+
+# ── Security Headers ─────────────────────────────────────────
+<IfModule mod_headers.c>
+    Header set X-Content-Type-Options "nosniff"
+    Header set X-Frame-Options "SAMEORIGIN"
+    Header set X-XSS-Protection "1; mode=block"
+    Header set Referrer-Policy "strict-origin-when-cross-origin"
+</IfModule>
+
+# ── Block direct access to protected directories ─────────────
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Block config/, includes/, engine/, database/, vendor/
+    RewriteRule ^config/      - [F,L]
+    RewriteRule ^includes/    - [F,L]
+    RewriteRule ^engine/      - [F,L]
+    RewriteRule ^database/    - [F,L]
+    RewriteRule ^vendor/      - [F,L]
+</IfModule>
+
+# ── Prevent directory listing ────────────────────────────────
+Options -Indexes
