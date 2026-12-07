@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # CodeLens AI — Codebase Understanding Platform
 
 > **AI-Powered Codebase Understanding Platform**  
@@ -265,3 +266,6 @@ php -l settings.php
 php -l design-system.php
 ```
 All endpoints and pages are self-contained and ready for modular implementation.
+=======
+# CodeLenseAI
+>>>>>>> 2be4b861fcfe77eb623ca7dcb3165c5a2cf4fb75
