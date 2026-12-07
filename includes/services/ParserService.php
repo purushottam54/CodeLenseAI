@@ -71,17 +71,31 @@ class ParserService
         ];
         file_put_contents($progressFile, json_encode($initProgress));
 
-        // Spawn background worker CLI
+        // Spawn background worker CLI (PHP_BINARY is httpd.exe under Apache mod_php on Windows)
         $phpBin = PHP_BINARY ?: 'php';
+        if (stripos(basename($phpBin), 'httpd') !== false || stripos(basename($phpBin), 'apache') !== false) {
+            $cand = defined('PHP_BINDIR') ? PHP_BINDIR . DIRECTORY_SEPARATOR . (strtoupper(substr(PHP_OS, 0, 3)) === 'WIN' ? 'php.exe' : 'php') : '';
+            if ($cand && file_exists($cand)) {
+                $phpBin = $cand;
+            } elseif (file_exists('D:\\xampp\\php\\php.exe')) {
+                $phpBin = 'D:\\xampp\\php\\php.exe';
+            } else {
+                $phpBin = 'php';
+            }
+        }
         $workerScript = ROOT_PATH . '/bin/worker_parse.php';
         $logsDir = LOGS_PATH;
         if (!is_dir($logsDir)) mkdir($logsDir, 0755, true);
         $logFile = $logsDir . '/parse-' . $projectId . '.log';
 
         if (strtoupper(substr(PHP_OS, 0, 3)) === 'WIN') {
-            $cmd = 'start /B "" ' . escapeshellarg($phpBin) . ' '
-                 . escapeshellarg($workerScript) . ' '
-                 . (int)$projectId . ' > ' . escapeshellarg($logFile) . ' 2>&1';
+            $psPhp = str_replace("'", "''", $phpBin);
+            $psWorker = str_replace("'", "''", str_replace('/', '\\', $workerScript));
+            $psLog = str_replace("'", "''", str_replace('/', '\\', $logFile));
+            $psErr = str_replace("'", "''", str_replace('/', '\\', $logFile . '.err'));
+            $cmd = 'powershell -NoProfile -NonInteractive -Command "Start-Process -WindowStyle Hidden -FilePath \''
+                 . $psPhp . '\' -ArgumentList \'' . $psWorker . '\',\'' . (int)$projectId
+                 . '\' -RedirectStandardOutput \'' . $psLog . '\' -RedirectStandardError \'' . $psErr . '\'"';
             @pclose(@popen($cmd, 'r'));
         } else {
             $cmd = escapeshellarg($phpBin) . ' '
@@ -139,6 +153,7 @@ class ParserService
                  SET parse_status = 'done', parsed_files = ?, symbol_count = ?,
                      graph_status = 'not_started', edge_count = 0, cycle_count = 0, unresolved_import_count = 0,
                      api_status = 'not_started', endpoint_count = 0, unmatched_call_count = 0,
+                     arch_status = 'not_started', arch_component_count = 0, arch_violation_count = 0,
                      error_message = NULL, updated_at = CURRENT_TIMESTAMP
                  WHERE id = ?"
             );
@@ -415,14 +430,36 @@ class ParserService
             $percent = 100;
         }
 
+        $classesCount = 0;
+        $functionsCount = 0;
+        $importsCount = 0;
+        if ($row['parse_status'] === 'done') {
+            try {
+                $stmtCls = $this->db->prepare("SELECT COUNT(*) FROM code_symbols WHERE project_id = ? AND kind IN ('class', 'interface', 'trait', 'enum')");
+                $stmtCls->execute([$projectId]);
+                $classesCount = (int)$stmtCls->fetchColumn();
+
+                $stmtFn = $this->db->prepare("SELECT COUNT(*) FROM code_symbols WHERE project_id = ? AND kind IN ('function', 'method', 'constructor')");
+                $stmtFn->execute([$projectId]);
+                $functionsCount = (int)$stmtFn->fetchColumn();
+
+                $stmtImp = $this->db->prepare("SELECT COUNT(*) FROM code_imports WHERE project_id = ?");
+                $stmtImp->execute([$projectId]);
+                $importsCount = (int)$stmtImp->fetchColumn();
+            } catch (Throwable) {}
+        }
+
         return [
-            'status'       => $row['parse_status'],
-            'parsed_files' => (int)$row['parsed_files'],
-            'total_files'  => $totalSourceFiles,
-            'symbol_count' => (int)$row['symbol_count'],
-            'current_file' => $currentFile,
-            'percent'      => $percent,
-            'error'        => $row['error_message'],
+            'status'          => $row['parse_status'],
+            'parsed_files'    => (int)$row['parsed_files'],
+            'total_files'     => $totalSourceFiles,
+            'symbol_count'    => (int)$row['symbol_count'],
+            'classes_count'   => $classesCount,
+            'functions_count' => $functionsCount,
+            'imports_count'   => $importsCount,
+            'current_file'    => $currentFile,
+            'percent'         => $percent,
+            'error'           => $row['error_message'],
         ];
     }
 
@@ -617,13 +654,16 @@ class ParserService
         $filePath = $sourceDir . '/' . ltrim($file['path'], '/\\');
         $realFilePath = realpath($filePath);
 
-        if (!$realSourceDir || !$realFilePath || !str_starts_with($realFilePath, $realSourceDir)) {
+        if (!$realSourceDir || !$realFilePath || !str_starts_with($realFilePath, rtrim($realSourceDir, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR)) {
             throw new RuntimeException("Security violation: path traversal detected.");
         }
 
         $content = @file_get_contents($realFilePath);
         if ($content === false) {
             throw new RuntimeException("Failed to read file from storage.");
+        }
+        if (strpos($content, "\0") !== false) {
+            throw new RuntimeException("Cannot view binary file content.");
         }
 
         // Fetch symbols

@@ -5,8 +5,11 @@ Resolves imports and call sites into file, folder, and symbol relationships.
 Computes graph topology and network metrics (PageRank, cycles, hubs, orphans).
 """
 import os
+import re
 import json
 import posixpath
+from html.parser import HTMLParser
+from urllib.parse import urlparse
 from typing import Dict, Any, List, Set, Tuple, Optional
 
 try:
@@ -131,6 +134,148 @@ class FileIndex:
         return packages
 
 
+class _WebRefHTMLParser(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.refs: List[Tuple[str, bool]] = []  # (raw_url, allow_external_cdn)
+
+    def handle_starttag(self, tag: str, attrs: List[Tuple[str, Optional[str]]]):
+        t = tag.lower()
+        attr_map = {k.lower(): (v or "") for k, v in attrs if k}
+        if t == "script" and attr_map.get("src"):
+            self.refs.append((attr_map["src"], True))
+        elif t == "link" and attr_map.get("href"):
+            rel = attr_map.get("rel", "").lower()
+            if "stylesheet" in rel:
+                self.refs.append((attr_map["href"], True))
+        elif t == "a" and attr_map.get("href"):
+            self.refs.append((attr_map["href"], False))
+        elif t in ("img", "iframe", "source") and attr_map.get("src"):
+            self.refs.append((attr_map["src"], False))
+        elif t == "form" and attr_map.get("action"):
+            self.refs.append((attr_map["action"], False))
+
+
+def _extract_external_cdn_name(url_str: str) -> Optional[str]:
+    try:
+        u = "https:" + url_str if url_str.startswith("//") else url_str
+        parsed = urlparse(u)
+        host = (parsed.netloc or "").lower()
+        if not host:
+            return None
+        path = parsed.path or ""
+        m = re.search(r"/(?:ajax/libs|npm)/(@?[^/@]+(?:/[^/@]+)?)", path)
+        if m:
+            return m.group(1)
+        if "unpkg.com" in host:
+            parts = [p for p in path.split("/") if p]
+            if parts:
+                return parts[0].split("@")[0] or host
+        return host
+    except Exception:
+        return None
+
+
+def _collect_web_references(
+    files: List[Dict[str, Any]],
+    source_path: str,
+    file_index: "FileIndex",
+    dep_edges_map: Dict[Any, Dict[str, Any]],
+    external_libs_set: Set[str],
+) -> None:
+    if not source_path or not os.path.isdir(source_path):
+        return
+
+    html_exts = {".html", ".htm", ".phtml", ".php"}
+    css_exts = {".css", ".scss"}
+    max_bytes = 1024 * 1024
+
+    for f in files:
+        try:
+            rel_path = (f.get("path") or "").replace("\\", "/").strip("/")
+            if not rel_path:
+                continue
+            ext = os.path.splitext(rel_path)[1].lower()
+            if ext not in html_exts and ext not in css_exts:
+                continue
+
+            full_path = os.path.join(source_path, rel_path)
+            if not os.path.isfile(full_path) or os.path.getsize(full_path) > max_bytes:
+                continue
+
+            with open(full_path, "r", encoding="utf-8", errors="ignore") as fp:
+                content = fp.read()
+
+            raw_refs: List[Tuple[str, bool]] = []
+            if ext in html_exts:
+                parser = _WebRefHTMLParser()
+                parser.feed(content)
+                raw_refs.extend(parser.refs)
+            else:
+                for m in re.finditer(r"""@import\s+(?:url\(\s*)?['"]([^'"]+)['"]""", content, re.IGNORECASE):
+                    raw_refs.append((m.group(1), True))
+                for m in re.finditer(r"""url\(\s*['"]?([^'")\s]+)['"]?\s*\)""", content, re.IGNORECASE):
+                    raw_refs.append((m.group(1), False))
+
+            src_fid = f["id"]
+            src_dir = posixpath.dirname(rel_path)
+
+            for raw_val, allow_cdn in raw_refs:
+                val = (raw_val or "").strip()
+                if not val or val.startswith("#"):
+                    continue
+                low = val.lower()
+                if low.startswith(("data:", "mailto:", "tel:", "javascript:")):
+                    continue
+
+                if low.startswith(("http://", "https://", "//")):
+                    if allow_cdn:
+                        ext_name = _extract_external_cdn_name(val)
+                        if ext_name:
+                            external_libs_set.add(ext_name)
+                            key = (src_fid, None, ext_name, "include")
+                            if key in dep_edges_map:
+                                dep_edges_map[key]["weight"] += 1
+                            else:
+                                dep_edges_map[key] = {
+                                    "source_file_id": src_fid,
+                                    "target_file_id": None,
+                                    "target_external": ext_name,
+                                    "edge_type": "include",
+                                    "weight": 1,
+                                    "is_resolved": 1,
+                                    "raw_module_path": val[:500],
+                                }
+                    continue
+
+                clean = val.split("?", 1)[0].split("#", 1)[0].strip()
+                if not clean:
+                    continue
+
+                if clean.startswith("/"):
+                    cand = posixpath.normpath(clean.lstrip("/")).strip("/")
+                else:
+                    cand = posixpath.normpath(posixpath.join(src_dir, clean)).strip("/")
+
+                tgt_fid = file_index.get_file_id(cand)
+                if tgt_fid and tgt_fid != src_fid:
+                    key = (src_fid, tgt_fid, None, "include")
+                    if key in dep_edges_map:
+                        dep_edges_map[key]["weight"] += 1
+                    else:
+                        dep_edges_map[key] = {
+                            "source_file_id": src_fid,
+                            "target_file_id": tgt_fid,
+                            "target_external": None,
+                            "edge_type": "include",
+                            "weight": 1,
+                            "is_resolved": 1,
+                            "raw_module_path": val[:500],
+                        }
+        except Exception:
+            continue
+
+
 def run_dependency_graph(job_data: dict) -> dict:
     opts = job_data.get("options") or {}
     progress_file = job_data.get("progress_file") or opts.get("progress_file")
@@ -209,6 +354,10 @@ def run_dependency_graph(job_data: dict) -> dict:
                 "is_resolved": 1 if is_resolved else 0,
                 "raw_module_path": raw_mod[:500],
             }
+
+    # 1b. Collect HTML/CSS local and external CDN references
+    source_path = job_data.get("source_path") or opts.get("source_path") or ""
+    _collect_web_references(files, source_path, file_index, dep_edges_map, external_libs_set)
 
     dep_edges = list(dep_edges_map.values())
 

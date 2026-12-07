@@ -33,6 +33,14 @@ define('GEMINI_ENDPOINT', 'https://generativelanguage.googleapis.com/v1beta');
 
 // Python engine
 if (!defined('PYTHON_BIN')) {
-    define('PYTHON_BIN', strtoupper(substr(PHP_OS, 0, 3)) === 'WIN' ? 'python' : 'python3');
+    $venvWin = ROOT_PATH . '/.venv/Scripts/python.exe';
+    $venvUnix = ROOT_PATH . '/.venv/bin/python';
+    if (file_exists($venvWin)) {
+        define('PYTHON_BIN', $venvWin);
+    } elseif (file_exists($venvUnix)) {
+        define('PYTHON_BIN', $venvUnix);
+    } else {
+        define('PYTHON_BIN', strtoupper(substr(PHP_OS, 0, 3)) === 'WIN' ? 'python' : 'python3');
+    }
 }
 define('ENGINE_ENTRY', ENGINE_PATH . '/main.py');

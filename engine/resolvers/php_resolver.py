@@ -38,8 +38,11 @@ class PHPResolver(BaseResolver):
     ) -> Dict[str, Any]:
         expr = raw_expr.strip()
 
-        # Check for dynamic expressions: variables ($foo) or function calls
-        if "$" in expr or "(" in expr:
+        # Clean __DIR__, dirname(__FILE__), and dirname(__DIR__) before dynamic call check
+        clean_expr = expr.replace("dirname(__DIR__)", "'..'").replace("dirname(__FILE__)", "''").replace("__DIR__", "''")
+
+        # Check for dynamic expressions: variables ($foo) or other function calls
+        if "$" in clean_expr or "(" in clean_expr:
             return {
                 "target_file_id": None,
                 "target_external": None,
@@ -47,9 +50,7 @@ class PHPResolver(BaseResolver):
                 "is_ignored": False,
             }
 
-        # Clean __DIR__ and dirname(__FILE__) concatenation:
-        # e.g. __DIR__ . '/config.php' or __DIR__ . "/../../config.php"
-        clean = expr.replace("__DIR__", "").replace("dirname(__FILE__)", "").strip()
+        clean = re.sub(r"'\s*\.\s*'", "", clean_expr).strip()
         # Remove leading/trailing concatenation dots
         clean = re.sub(r'^\s*\.\s*', '', clean)
         clean = re.sub(r'\s*\.\s*$', '', clean)

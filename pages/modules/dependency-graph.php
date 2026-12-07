@@ -55,7 +55,7 @@ if ($parseStatus !== 'done'):
 endif;
 ?>
 
-<div class="space-y-6" id="graph-module-root" data-project-id="<?= $projectId ?>" data-graph-status="<?= e($graphStatus) ?>">
+<div class="space-y-5 min-w-0" id="graph-module-root" data-project-id="<?= $projectId ?>" data-graph-status="<?= e($graphStatus) ?>">
   <!-- Aria-live region for accessibility announcements -->
   <div id="graph-live-region" class="sr-only" aria-live="polite" aria-atomic="true"></div>
 
@@ -119,6 +119,15 @@ endif;
            aria-valuemin="0"
            aria-valuemax="100"></div>
     </div>
+  </div>
+
+  <!-- Build Error Card -->
+  <div id="graph-error-card" class="hidden neu-card p-4 border-l-4 border-neu-danger bg-red-500/10 flex items-center justify-between gap-4">
+    <div class="text-xs min-w-0">
+      <div class="font-display font-bold text-neu-danger">Dependency Graph Error</div>
+      <div id="graph-error-msg" class="text-neu-fg break-words"></div>
+    </div>
+    <button id="btn-retry-build" type="button" class="neu-btn neu-btn--secondary text-xs py-1 px-3 flex-shrink-0">Retry</button>
   </div>
 
   <!-- Outdated Graph Notice (if code was re-parsed after graph build) -->
@@ -238,18 +247,25 @@ endif;
     </div>
   </div>
 
-  <!-- Truncation Banner (if nodes exceed max cap) -->
-  <div id="truncation-notice" class="hidden neu-card p-3 border-l-4 border-neu-accent bg-blue-50/10 text-xs flex items-center justify-between">
-    <div class="flex items-center gap-2 text-neu-fg">
+  <!-- Truncation / Large Graph Notice -->
+  <div id="truncation-notice" class="hidden neu-card p-3 border-l-4 border-neu-accent bg-blue-50/10 text-xs flex items-center justify-between gap-3">
+    <div class="flex items-center gap-2 text-neu-fg min-w-0">
       <span aria-hidden="true">ℹ️</span>
       <span id="truncation-msg">Showing top 300 of N nodes. Use filters to narrow down.</span>
     </div>
+    <button id="btn-show-files" type="button" class="hidden neu-btn neu-btn--secondary py-1 px-3 text-xs flex-shrink-0">Show files</button>
+  </div>
+
+  <!-- Zero Edges Notice -->
+  <div id="no-edges-notice" class="hidden neu-card p-3 border-l-4 border-neu-warning bg-amber-500/10 text-xs flex items-center gap-2 text-neu-fg">
+    <span aria-hidden="true">ℹ️</span>
+    <span>No dependencies were found between files. This project may have no imports or script/link references.</span>
   </div>
 
   <!-- Main Visual Area: Canvas Well + Right Side Inspector -->
-  <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-    <!-- Cytoscape Graph Canvas Well (8 or 9 cols on desktop) -->
-    <div class="lg:col-span-8 xl:col-span-8 flex flex-col space-y-3">
+  <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start min-w-0">
+    <!-- Cytoscape Graph Canvas Well (8 cols on desktop) -->
+    <div class="lg:col-span-8 xl:col-span-8 flex flex-col space-y-3 min-w-0">
       <!-- Focus Mode Bar -->
       <div id="focus-banner" class="hidden neu-card p-3 bg-neu-accent/10 border-l-4 border-neu-accent flex items-center justify-between text-xs">
         <div class="flex items-center gap-2 text-neu-fg font-medium">
@@ -260,22 +276,23 @@ endif;
       </div>
 
       <!-- Inset Canvas Container -->
-      <div class="relative w-full h-[580px] neu-card p-2 overflow-hidden" id="canvas-card">
+      <div class="relative w-full neu-card p-2 overflow-hidden" style="min-height: 480px; height: clamp(480px, calc(100vh - 240px), 840px);" id="canvas-card">
         <div id="cy-container" class="w-full h-full rounded-2xl bg-neu-bg/40 neu-inset-deep"></div>
 
         <!-- Canvas Loading Overlay -->
-        <div id="cy-loader" class="absolute inset-0 bg-neu-bg/80 backdrop-blur-xs flex flex-col items-center justify-center gap-3 z-10 transition-opacity duration-300">
+        <div id="cy-loader" class="hidden pointer-events-none absolute inset-0 bg-neu-bg/80 backdrop-blur-xs flex flex-col items-center justify-center gap-3 z-10 transition-opacity duration-300">
           <div class="w-10 h-10 border-4 border-neu-accent/30 border-t-neu-accent rounded-full animate-spin"></div>
           <span class="text-xs font-semibold text-neu-fg">Rendering layout...</span>
         </div>
 
-        <!-- Canvas Empty State -->
-        <div id="cy-empty" class="hidden absolute inset-0 bg-neu-bg/95 flex flex-col items-center justify-center p-6 text-center z-10">
-          <div class="neu-icon-well neu-icon-well--lg text-2xl mb-3" aria-hidden="true">🕸️</div>
+        <!-- Canvas Empty / Error State -->
+        <div id="cy-empty" class="hidden absolute inset-0 bg-neu-bg/95 flex flex-col items-center justify-center p-6 text-center z-10 gap-2">
+          <div class="neu-icon-well neu-icon-well--lg text-2xl mb-1" aria-hidden="true">🕸️</div>
           <h4 class="font-display font-bold text-base text-neu-fg" id="cy-empty-title">Graph Not Built Yet</h4>
-          <p class="text-xs text-neu-muted max-w-sm mt-1" id="cy-empty-desc">
+          <p class="text-xs text-neu-muted max-w-sm" id="cy-empty-desc">
             Click "Build Graph" above to resolve imports and relationships for this codebase.
           </p>
+          <button id="btn-retry-graph" type="button" class="hidden neu-btn neu-btn--secondary text-xs py-1.5 px-3 mt-1">Retry</button>
         </div>
       </div>
 
@@ -287,16 +304,16 @@ endif;
           <div class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[#8B84FF]"></span><span>TypeScript</span></div>
           <div class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[#38B2AC]"></span><span>PHP</span></div>
           <div class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rotate-45 bg-[#718096]"></span><span>External</span></div>
-          <div class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full border-2 border-[#E53E3E] bg-[#E53E3E]/20"></span><span>In Cycle</span></div>
-          <div class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full ring-2 ring-neu-accent"></span><span>Hub</span></div>
+          <div class="flex items-center gap-1.5"><span class="w-4 border-t-2 border-dashed border-[#E53E3E]"></span><span>Cycle Edge</span></div>
+          <div class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full border-2 border-neu-accent bg-transparent"></span><span>Hub</span></div>
         </div>
         <div class="text-neu-muted italic">Scroll to zoom • Drag to pan • Click to inspect</div>
       </div>
     </div>
 
     <!-- Right Side Details / Inspector Panel -->
-    <div class="lg:col-span-4 xl:col-span-4">
-      <div class="neu-card p-5 space-y-4 max-h-[640px] overflow-y-auto scrollbar-thin" id="node-inspector">
+    <div class="lg:col-span-4 xl:col-span-4 min-w-0">
+      <div class="neu-card p-5 space-y-4 overflow-y-auto scrollbar-thin" style="max-height: clamp(480px, calc(100vh - 240px), 840px);" id="node-inspector">
         <div class="flex items-center justify-between pb-3 border-b border-black/5">
           <h3 class="text-sm font-display font-bold text-neu-fg uppercase tracking-wider">Node Details</h3>
           <span id="inspector-badge-container"></span>
@@ -336,6 +353,10 @@ endif;
             <div class="neu-card p-2.5">
               <span class="text-[10px] uppercase font-semibold text-neu-muted block">Fan-Out (Imports)</span>
               <span class="font-mono font-bold text-neu-warning text-sm" id="insp-fanout">0</span>
+            </div>
+            <div class="neu-card p-2.5 col-span-2">
+              <span class="text-[10px] uppercase font-semibold text-neu-muted block">Instability (Ce / (Ca + Ce))</span>
+              <span class="font-mono font-bold text-neu-fg text-sm" id="insp-instability">0.00</span>
             </div>
           </div>
 
@@ -380,7 +401,7 @@ endif;
   <!-- Analytical Side Tabs Section: Cycles, Hubs, Unresolved, External Libraries -->
   <div class="neu-card p-6 space-y-5" id="analytics-tabs-container">
     <div class="flex items-center justify-between border-b border-black/5 pb-4 flex-wrap gap-3">
-      <div class="flex items-center gap-2 overflow-x-auto" role="tablist" aria-label="Graph Analytics">
+      <div class="flex items-center gap-2 overflow-x-auto scrollbar-thin pb-1" role="tablist" aria-label="Graph Analytics">
         <button type="button" class="analytics-tab-btn active px-4 py-2 text-xs font-bold rounded-lg transition-all bg-neu-accent text-white" data-tab="cycles">
           Circular Dependencies (<span id="tab-count-cycles"><?= $cycleCount ?></span>)
         </button>
@@ -405,7 +426,7 @@ endif;
 
     <!-- Tab 2: Top Hubs -->
     <div id="tab-content-hubs" class="analytics-tab-panel hidden space-y-3">
-      <div class="overflow-x-auto">
+      <div class="overflow-x-auto scrollbar-thin">
         <table class="w-full text-left text-xs">
           <thead>
             <tr class="border-b border-black/5 text-neu-muted uppercase tracking-wider text-[11px]">
@@ -427,7 +448,7 @@ endif;
 
     <!-- Tab 3: Unresolved Imports -->
     <div id="tab-content-unresolved" class="analytics-tab-panel hidden space-y-3">
-      <div class="overflow-x-auto">
+      <div class="overflow-x-auto scrollbar-thin">
         <table class="w-full text-left text-xs">
           <thead>
             <tr class="border-b border-black/5 text-neu-muted uppercase tracking-wider text-[11px]">
@@ -446,7 +467,7 @@ endif;
 
     <!-- Tab 4: External Libraries -->
     <div id="tab-content-external" class="analytics-tab-panel hidden space-y-3">
-      <div class="overflow-x-auto">
+      <div class="overflow-x-auto scrollbar-thin">
         <table class="w-full text-left text-xs">
           <thead>
             <tr class="border-b border-black/5 text-neu-muted uppercase tracking-wider text-[11px]">

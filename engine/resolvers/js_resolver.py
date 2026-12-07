@@ -37,8 +37,10 @@ class JSResolver(BaseResolver):
                 "is_ignored": True,
             }
 
-        # 2. Check tsconfig path aliases
+        # 2. Check tsconfig path aliases (plus common @/ and ~/ -> src/ fallback)
         aliased_path = file_index.resolve_tsconfig_path(raw_path)
+        if not aliased_path and (raw_path.startswith("@/") or raw_path.startswith("~/")):
+            aliased_path = "src/" + raw_path[2:]
         if aliased_path:
             target_id = self._try_resolve_file(aliased_path, file_index)
             if target_id and target_id != source_file.get("id"):
@@ -49,8 +51,8 @@ class JSResolver(BaseResolver):
                     "is_ignored": False,
                 }
 
-        # 3. Relative paths (./ or ../)
-        if raw_path.startswith("./") or raw_path.startswith("../"):
+        # 3. Relative paths (./, ../, ., ..)
+        if raw_path.startswith("./") or raw_path.startswith("../") or raw_path in (".", ".."):
             normalized_rel = posixpath.normpath(posixpath.join(source_dir, raw_path)).strip("/")
             target_id = self._try_resolve_file(normalized_rel, file_index)
             if target_id and target_id != source_file.get("id"):

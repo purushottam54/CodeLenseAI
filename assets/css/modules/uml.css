@@ -1,0 +1,66 @@
+/* UML Module Styles — all rules prefixed .uml- */
+.uml-root {
+  min-width: 0;
+}
+
+.uml-workbench {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.25rem;
+  min-width: 0;
+}
+
+@media (min-width: 1024px) {
+  .uml-workbench {
+    grid-template-columns: minmax(0, 2.2fr) minmax(280px, 1fr);
+    align-items: start;
+  }
+}
+
+.uml-stage-card {
+  position: relative;
+  min-width: 0;
+  min-height: 480px;
+  height: clamp(480px, calc(100vh - 260px), 840px);
+  overflow: hidden;
+}
+
+.uml-viewport {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 14px;
+  cursor: grab;
+  user-select: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.uml-viewport:active {
+  cursor: grabbing;
+}
+
+.uml-canvas-inner {
+  transform-origin: center center;
+  transition: transform 60ms linear;
+}
+
+.uml-side-panel {
+  min-width: 0;
+  max-height: clamp(480px, calc(100vh - 260px), 840px);
+  display: flex;
+  flex-direction: column;
+}
+
+.uml-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.uml-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.uml-scroll::-webkit-scrollbar-thumb {
+  background: rgba(163, 177, 198, 0.7);
+  border-radius: 9999px;
+}

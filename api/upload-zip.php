@@ -66,11 +66,12 @@ if (!str_starts_with($magic, "PK\x03\x04") && !str_starts_with($magic, "PK\x05\x
     json_response(['ok' => false, 'error' => 'The uploaded file is not a valid ZIP archive.'], 400);
 }
 
-$projectService = new ProjectService();
+$projectService = null;
 $projectId = 0;
 $targetDir = '';
 
 try {
+    $projectService = new ProjectService();
     // 4. Create project row
     $projectId = $projectService->createProject($projectName, 'zip', $originalName);
 

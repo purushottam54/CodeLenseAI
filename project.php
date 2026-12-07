@@ -190,26 +190,48 @@ if ($currentModule === 'overview') {
 
       <!-- Horizontal Scrollable Tab Bar for 15 Modules with Group Badges -->
       <?php if (!$isNewProject): ?>
-      <div class="module-tabs-wrapper mb-8">
+      <div class="module-tabs-wrapper mb-6">
         <div class="neu-card p-3 overflow-hidden">
-          <div class="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-thin" role="tablist" aria-label="Project Modules">
-            <?php foreach ($availableModules as $slug => $mod): ?>
-              <?php $isActive = ($currentModule === $slug); ?>
-              <a href="<?= url('project.php?id=' . $projectId . '&module=' . $slug) ?>"
-                 role="tab"
-                 aria-selected="<?= $isActive ? 'true' : 'false' ?>"
-                 class="neu-tab <?= $isActive ? 'neu-tab--active active' : '' ?> flex items-center gap-2 px-3 py-2 text-xs font-semibold rounded-neu-inner transition-all flex-shrink-0"
-                 title="<?= e($mod['group'] . ': ' . $mod['label']) ?>">
-                <span aria-hidden="true"><?= $mod['icon'] ?></span>
-                <span><?= e($mod['label']) ?></span>
-                <?php if ($mod['group'] !== 'General'): ?>
-                  <span class="text-[9px] uppercase px-1 py-0.5 rounded opacity-60 bg-black/5"><?= e(substr($mod['group'], 0, 3)) ?></span>
-                <?php endif; ?>
-              </a>
-            <?php endforeach; ?>
+          <div class="neu-tabs-fade-wrap" id="module-tabs-fade-wrap">
+            <div class="flex items-center gap-2 overflow-x-auto pb-1.5 scrollbar-thin" id="module-tabs-scroller" role="tablist" aria-label="Project Modules">
+              <?php foreach ($availableModules as $slug => $mod): ?>
+                <?php $isActive = ($currentModule === $slug); ?>
+                <a href="<?= url('project.php?id=' . $projectId . '&module=' . $slug) ?>"
+                   role="tab"
+                   aria-selected="<?= $isActive ? 'true' : 'false' ?>"
+                   class="neu-tab <?= $isActive ? 'neu-tab--active active' : '' ?> flex items-center gap-2 px-3 py-2 text-xs font-semibold rounded-neu-inner transition-all flex-shrink-0"
+                   title="<?= e($mod['group'] . ': ' . $mod['label']) ?>">
+                  <span aria-hidden="true"><?= $mod['icon'] ?></span>
+                  <span><?= e($mod['label']) ?></span>
+                  <?php if ($mod['group'] !== 'General'): ?>
+                    <span class="text-[9px] uppercase px-1 py-0.5 rounded opacity-60 bg-black/5"><?= e(substr($mod['group'], 0, 3)) ?></span>
+                  <?php endif; ?>
+                </a>
+              <?php endforeach; ?>
+            </div>
           </div>
         </div>
       </div>
+      <script>
+        (function () {
+          const wrap = document.getElementById('module-tabs-fade-wrap');
+          const scroller = document.getElementById('module-tabs-scroller');
+          if (!wrap || !scroller) return;
+          function updateFades() {
+            const sl = scroller.scrollLeft;
+            const max = scroller.scrollWidth - scroller.clientWidth;
+            wrap.classList.toggle('has-fade-left', sl > 4);
+            wrap.classList.toggle('has-fade-right', max - sl > 4);
+          }
+          scroller.addEventListener('scroll', updateFades, { passive: true });
+          window.addEventListener('resize', updateFades);
+          const activeTab = scroller.querySelector('.neu-tab--active');
+          if (activeTab && activeTab.scrollIntoView) {
+            activeTab.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+          }
+          updateFades();
+        })();
+      </script>
       <?php endif; ?>
 
       <!-- Active Module Content Slot -->
@@ -236,7 +258,8 @@ $chartJsCdn = '';
 if ($currentModule === 'api-discovery') {
     $chartJsCdn = '<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.2/dist/chart.umd.min.js"></script>' . "\n";
 }
-$moduleJs = asset('js/modules/' . $currentModule . '.js');
+$moduleJsFile = ROOT_PATH . '/assets/js/modules/' . $currentModule . '.js';
+$moduleJs = asset('js/modules/' . $currentModule . '.js') . (file_exists($moduleJsFile) ? '?v=' . filemtime($moduleJsFile) : '');
 $scriptsExtra = <<<HTML
 {$chartJsCdn}<script type="module">
   import { init } from '{$moduleJs}';

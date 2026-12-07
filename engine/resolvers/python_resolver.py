@@ -164,10 +164,11 @@ class PythonResolver(BaseResolver):
                 posixpath.join(candidate_base, "__init__.py"),
             ]
 
-            # If parts is longer, also check parent prefix + imported name as file
+            # If parts is longer, also check parent prefix + imported name as file or __init__.py
             if len(parts) > 1:
                 parent_base = prefix + "/".join(parts[:-1])
                 candidates.append(parent_base + ".py")
+                candidates.append(posixpath.join(parent_base, "__init__.py"))
 
             for name in imported_names:
                 candidates.append(posixpath.join(candidate_base, name + ".py"))

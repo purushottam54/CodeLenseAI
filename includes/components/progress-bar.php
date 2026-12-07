@@ -1,4 +1,4 @@
-<?php
+git push -u origin main<?php
 /**
  * Progress bar component — inset track with gradient fill.
  *

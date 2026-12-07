@@ -38,7 +38,13 @@ const Api = (() => {
         credentials: 'same-origin',
       });
 
-      const data = await res.json();
+      const text = await res.text();
+      let data;
+      try {
+        data = JSON.parse(text);
+      } catch {
+        throw new Error(`The server returned an unexpected response (HTTP ${res.status}). Check storage/logs/php-error.log`);
+      }
 
       if (!res.ok) {
         const msg = data.error || data.message || `HTTP ${res.status}`;

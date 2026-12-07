@@ -5,6 +5,11 @@ import sys
 import json
 import os
 
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+
 
 def read_job(job_path: str) -> dict:
     """
@@ -34,7 +39,7 @@ def print_result(data: dict) -> None:
     Output the final JSON response to stdout.
     All debug messages must go to stderr.
     """
-    output = json.dumps(data, ensure_ascii=False)
+    output = json.dumps(data, ensure_ascii=True)
     sys.stdout.write(output + "\n")
     sys.stdout.flush()
     sys.exit(0)

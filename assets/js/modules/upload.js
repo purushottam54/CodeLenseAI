@@ -60,9 +60,17 @@ export function init() {
   const MAX_SIZE_BYTES = 100 * 1024 * 1024; // 100 MB
   const GITHUB_REGEX = /^https:\/\/github\.com\/[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+(?:\.git)?$/;
 
-  // ── Helper: CSRF Token ───────────────────────────────────────
+  // ── Helper: CSRF Token & Safe JSON Parse ─────────────────────
   function getCsrfToken() {
     return document.querySelector('meta[name="csrf-token"]')?.content || '';
+  }
+
+  function parseJsonSafe(text, status) {
+    try {
+      return JSON.parse(text);
+    } catch {
+      throw new Error(`The server returned an unexpected response (HTTP ${status}). Check storage/logs/php-error.log`);
+    }
   }
 
   // ── Name Input & Char Counter ────────────────────────────────
@@ -253,10 +261,11 @@ export function init() {
         }),
       });
 
-      const data = await res.json();
+      const text = await res.text();
+      const data = parseJsonSafe(text, res.status);
 
       if (!res.ok || !data.ok) {
-        throw new Error(data.error || 'Failed to fetch repository branches.');
+        throw new Error(data.error || `Failed to fetch repository branches (HTTP ${res.status}).`);
       }
 
       // Populate branches select
@@ -346,7 +355,7 @@ export function init() {
 
     xhr.addEventListener('load', () => {
       try {
-        const res = JSON.parse(xhr.responseText);
+        const res = parseJsonSafe(xhr.responseText, xhr.status);
         if (xhr.status >= 200 && xhr.status < 300 && res.ok) {
           // Success sequence
           updateStepper(2, 'Archive verified & unpacked.', 50);
@@ -383,6 +392,7 @@ export function init() {
     });
 
     xhr.open('POST', 'api/upload-zip.php', true);
+    xhr.setRequestHeader('Accept', 'application/json');
     xhr.setRequestHeader('X-CSRF-TOKEN', getCsrfToken());
     xhr.send(formData);
   }
@@ -415,10 +425,11 @@ export function init() {
         }),
       });
 
-      const data = await res.json();
+      const text = await res.text();
+      const data = parseJsonSafe(text, res.status);
 
       if (!res.ok || !data.ok) {
-        throw new Error(data.error || 'Failed to import repository.');
+        throw new Error(data.error || `Failed to import repository (HTTP ${res.status}).`);
       }
 
       updateStepper(2, 'Commit recorded & tree isolated.', 50);
@@ -538,9 +549,10 @@ export function init() {
         }),
       });
 
-      const data = await res.json();
+      const text = await res.text();
+      const data = parseJsonSafe(text, res.status);
       if (!res.ok || !data.ok) {
-        throw new Error(data.error || 'Failed to delete project.');
+        throw new Error(data.error || `Failed to delete project (HTTP ${res.status}).`);
       }
 
       window.CodeLens?.closeModal('delete-project-modal');

@@ -75,17 +75,31 @@ class GraphService
         ];
         file_put_contents($progressFile, json_encode($initProgress));
 
-        // Spawn background worker CLI
+        // Spawn background worker CLI (PHP_BINARY is httpd.exe under Apache mod_php on Windows)
         $phpBin = PHP_BINARY ?: 'php';
+        if (stripos(basename($phpBin), 'httpd') !== false || stripos(basename($phpBin), 'apache') !== false) {
+            $cand = defined('PHP_BINDIR') ? PHP_BINDIR . DIRECTORY_SEPARATOR . (strtoupper(substr(PHP_OS, 0, 3)) === 'WIN' ? 'php.exe' : 'php') : '';
+            if ($cand && file_exists($cand)) {
+                $phpBin = $cand;
+            } elseif (file_exists('D:\\xampp\\php\\php.exe')) {
+                $phpBin = 'D:\\xampp\\php\\php.exe';
+            } else {
+                $phpBin = 'php';
+            }
+        }
         $workerScript = ROOT_PATH . '/bin/worker_graph.php';
         $logsDir = LOGS_PATH;
         if (!is_dir($logsDir)) mkdir($logsDir, 0755, true);
         $logFile = $logsDir . '/graph-' . $projectId . '.log';
 
         if (strtoupper(substr(PHP_OS, 0, 3)) === 'WIN') {
-            $cmd = 'start /B "" ' . escapeshellarg($phpBin) . ' '
-                 . escapeshellarg($workerScript) . ' '
-                 . (int)$projectId . ' > ' . escapeshellarg($logFile) . ' 2>&1';
+            $psPhp = str_replace("'", "''", $phpBin);
+            $psWorker = str_replace("'", "''", str_replace('/', '\\', $workerScript));
+            $psLog = str_replace("'", "''", str_replace('/', '\\', $logFile));
+            $psErr = str_replace("'", "''", str_replace('/', '\\', $logFile . '.err'));
+            $cmd = 'powershell -NoProfile -NonInteractive -Command "Start-Process -WindowStyle Hidden -FilePath \''
+                 . $psPhp . '\' -ArgumentList \'' . $psWorker . '\',\'' . (int)$projectId
+                 . '\' -RedirectStandardOutput \'' . $psLog . '\' -RedirectStandardError \'' . $psErr . '\'"';
             @pclose(@popen($cmd, 'r'));
         } else {
             $cmd = escapeshellarg($phpBin) . ' '
@@ -195,6 +209,7 @@ class GraphService
             $stmtDone = $this->db->prepare(
                 "UPDATE projects
                  SET graph_status = 'done', edge_count = ?, cycle_count = ?, unresolved_import_count = ?,
+                     arch_status = 'not_started',
                      error_message = NULL, updated_at = CURRENT_TIMESTAMP
                  WHERE id = ?"
             );
@@ -571,6 +586,18 @@ class GraphService
         $folderEdges = [];
         $foldersSet = [];
 
+        // Seed folders from graph_metrics and project_files so single-folder / zero-cross-edge projects still render
+        foreach (array_keys($folderMetrics) as $fRef) {
+            $foldersSet[$fRef] = true;
+        }
+        $stmtPf = $this->db->prepare("SELECT path FROM project_files WHERE project_id = ?");
+        $stmtPf->execute([$projectId]);
+        while ($pfRow = $stmtPf->fetch()) {
+            $dir = dirname(str_replace('\\', '/', $pfRow['path']));
+            if ($dir === '.') $dir = '/';
+            $foldersSet[$dir] = true;
+        }
+
         while ($r = $stmt->fetch()) {
             $srcDir = dirname(str_replace('\\', '/', $r['src_path']));
             $tgtDir = dirname(str_replace('\\', '/', $r['tgt_path']));
@@ -655,11 +682,23 @@ class GraphService
                    ON gm.project_id = cs.project_id
                   AND gm.node_type = 'symbol'
                   AND CAST(gm.node_ref AS UNSIGNED) = cs.id
-            WHERE cs.project_id = ? AND cs.kind IN ('class', 'interface', 'trait')
+            WHERE cs.project_id = ? AND cs.kind IN ('class', 'interface', 'trait', 'enum')
         ";
         $stmt = $this->db->prepare($sql);
         $stmt->execute([$projectId]);
         $classes = $stmt->fetchAll() ?: [];
+
+        // Fallback to top-level functions/exports when project has no classes
+        if (empty($classes)) {
+            $sqlFallback = str_replace(
+                "cs.kind IN ('class', 'interface', 'trait', 'enum')",
+                "cs.kind IN ('function', 'variable_export') AND cs.parent_id IS NULL",
+                $sql
+            );
+            $stmtFb = $this->db->prepare($sqlFallback);
+            $stmtFb->execute([$projectId]);
+            $classes = $stmtFb->fetchAll() ?: [];
+        }
 
         $totalNodes = count($classes);
         $truncated = false;

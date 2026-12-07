@@ -65,6 +65,11 @@ else:
   $apiStatus = $project['api_status'] ?? 'not_started';
   $endpointCount = (int)($project['endpoint_count'] ?? 0);
   $unprotectedWriteCount = 0;
+
+  // Architecture Recovery Metrics (Module 6)
+  $archStatus = $project['arch_status'] ?? 'not_started';
+  $archComponentCount = (int)($project['arch_component_count'] ?? 0);
+  $archStyle = $project['arch_style'] ?? null;
   if ($apiStatus === 'done') {
       try {
           $stmtW = Database::connect()->prepare("SELECT COUNT(*) FROM api_endpoints WHERE project_id = ? AND auth_required = 'no' AND http_method IN ('POST','PUT','PATCH','DELETE')");
@@ -243,6 +248,13 @@ else:
         'icon'  => '⚠️',
       ]); ?>
     <?php endif; ?>
+    <?php if ($archStatus === 'done'): ?>
+      <?php component('stat-tile', [
+        'value' => $archComponentCount . ' (' . ($archStyle ?: 'Mixed') . ')',
+        'label' => 'Architecture',
+        'icon'  => '🏛️',
+      ]); ?>
+    <?php endif; ?>
   </div>
 
   <!-- Code Parsing CTA Banner (Module 3) -->
@@ -289,6 +301,22 @@ else:
       </div>
       <a href="<?= url('project.php?id=' . $projectId . '&module=api-discovery') ?>" class="neu-btn neu-btn--primary flex-shrink-0 text-xs">
         Discover APIs in API Explorer &rarr;
+      </a>
+    </div>
+  <?php endif; ?>
+
+  <!-- Architecture Recovery CTA Banner (Module 6) -->
+  <?php if ($parseStatus === 'done' && $archStatus === 'not_started'): ?>
+    <div class="neu-card p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-l-4 border-neu-accent">
+      <div class="flex items-center gap-4">
+        <div class="neu-icon-well neu-icon-well--lg text-2xl flex-shrink-0" aria-hidden="true">🏛️</div>
+        <div>
+          <h4 class="text-base font-display font-bold text-neu-fg">Recover System Architecture</h4>
+          <p class="text-xs text-neu-muted mt-0.5">Group modules into architectural layers, detect style (MVC, Layered, SPA+API), and flag boundary violations.</p>
+        </div>
+      </div>
+      <a href="<?= url('project.php?id=' . $projectId . '&module=architecture') ?>" class="neu-btn neu-btn--primary flex-shrink-0 text-xs">
+        Recover Architecture &rarr;
       </a>
     </div>
   <?php endif; ?>

@@ -88,18 +88,21 @@ class EngineRunner
             throw new RuntimeException("Python engine entry point missing: {$engineEntry}");
         }
 
-        $cmd = escapeshellcmd($this->pythonBin)
+        $cmd = escapeshellarg($this->pythonBin)
             . ' ' . escapeshellarg($engineEntry)
             . ' --module ' . escapeshellarg($module)
             . ' --job ' . escapeshellarg($jobFilePath);
 
-        // 3. Execute process with proc_open
+        // 3. Execute process with proc_open using temp files (avoids Windows 4KB pipe deadlock)
         $this->updateJobStatus($jobId, 'running');
+
+        $stdoutFile = $jobsDir . '/' . $jobFileName . '.out';
+        $stderrFile = $jobsDir . '/' . $jobFileName . '.err';
 
         $descriptors = [
             0 => ['pipe', 'r'], // stdin
-            1 => ['pipe', 'w'], // stdout
-            2 => ['pipe', 'w'], // stderr
+            1 => ['file', $stdoutFile, 'w'],
+            2 => ['file', $stderrFile, 'w'],
         ];
 
         $process = proc_open($cmd, $descriptors, $pipes, ROOT_PATH);
@@ -113,38 +116,12 @@ class EngineRunner
         // Close stdin immediately
         fclose($pipes[0]);
 
-        // Non-blocking stream reads with timeout
-        stream_set_blocking($pipes[1], false);
-        stream_set_blocking($pipes[2], false);
-
-        $stdout = '';
-        $stderr = '';
         $startTime = time();
         $timedOut = false;
 
         while (true) {
-            $read = [$pipes[1], $pipes[2]];
-            $write = null;
-            $except = null;
-
-            $numChanged = @stream_select($read, $write, $except, 0, 200000); // 200ms
-
-            if ($numChanged !== false && $numChanged > 0) {
-                if (in_array($pipes[1], $read, true)) {
-                    $chunk = fread($pipes[1], 8192);
-                    if ($chunk !== false) $stdout .= $chunk;
-                }
-                if (in_array($pipes[2], $read, true)) {
-                    $chunk = fread($pipes[2], 8192);
-                    if ($chunk !== false) $stderr .= $chunk;
-                }
-            }
-
             $status = proc_get_status($process);
             if (!$status['running']) {
-                // Read remaining buffers
-                while ($chunk = fread($pipes[1], 8192)) $stdout .= $chunk;
-                while ($chunk = fread($pipes[2], 8192)) $stderr .= $chunk;
                 break;
             }
 
@@ -154,15 +131,18 @@ class EngineRunner
                 break;
             }
 
-            usleep(20000); // 20ms
+            usleep(50000); // 50ms
         }
 
-        fclose($pipes[1]);
-        fclose($pipes[2]);
         $exitCode = proc_close($process);
 
-        // Clean up temporary job file
+        $stdout = file_exists($stdoutFile) ? (string)file_get_contents($stdoutFile) : '';
+        $stderr = file_exists($stderrFile) ? (string)file_get_contents($stderrFile) : '';
+
+        // Clean up temporary files
         @unlink($jobFilePath);
+        @unlink($stdoutFile);
+        @unlink($stderrFile);
 
         // 4. Handle Timeout & Failure
         if ($timedOut) {

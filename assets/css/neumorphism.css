@@ -782,6 +782,68 @@ h1, h2, h3, h4, h5, h6 {
   animation: neu-fade-in 0.5s ease-out forwards;
 }
 
+/* ── Slim Neumorphic Scrollbars ─────────────────────────────── */
+.scrollbar-thin,
+.neu-scrollbar {
+  /* Use ::-webkit-scrollbar in Blink/WebKit without native Windows arrows */
+}
+.scrollbar-thin::-webkit-scrollbar,
+.neu-scrollbar::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.scrollbar-thin::-webkit-scrollbar-track,
+.neu-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+  border-radius: var(--radius-full);
+}
+.scrollbar-thin::-webkit-scrollbar-thumb,
+.neu-scrollbar::-webkit-scrollbar-thumb {
+  background: rgba(163, 177, 198, 0.7);
+  border-radius: var(--radius-full);
+  border: 1px solid transparent;
+}
+.scrollbar-thin::-webkit-scrollbar-thumb:hover,
+.neu-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: var(--fg-placeholder);
+}
+.scrollbar-thin::-webkit-scrollbar-corner,
+.neu-scrollbar::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* Fade edges for horizontal scrollable tab bars */
+.neu-tabs-fade-wrap {
+  position: relative;
+  min-width: 0;
+}
+.neu-tabs-fade-wrap::before,
+.neu-tabs-fade-wrap::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 4px;
+  width: 28px;
+  pointer-events: none;
+  z-index: 2;
+  opacity: 0;
+  transition: opacity var(--transition-fast);
+}
+.neu-tabs-fade-wrap::before {
+  left: 0;
+  background: linear-gradient(to right, var(--bg), transparent);
+}
+.neu-tabs-fade-wrap::after {
+  right: 0;
+  background: linear-gradient(to left, var(--bg), transparent);
+}
+.neu-tabs-fade-wrap.has-fade-left::before {
+  opacity: 1;
+}
+.neu-tabs-fade-wrap.has-fade-right::after {
+  opacity: 1;
+}
+
 
 /* ── Reduced Motion ──────────────────────────────────────────── */
 @media (prefers-reduced-motion: reduce) {

@@ -37,11 +37,12 @@ if (mb_strlen($name) < 3 || mb_strlen($name) > 60) {
     json_response(['ok' => false, 'error' => 'Project name must be between 3 and 60 characters.'], 400);
 }
 
-$projectService = new ProjectService();
+$projectService = null;
 $projectId = 0;
 $targetDir = '';
 
 try {
+    $projectService = new ProjectService();
     $parsed = GitHubImporter::parseUrl($url);
     $validatedBranch = GitHubImporter::validateBranch($branch);
 

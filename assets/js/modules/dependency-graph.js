@@ -22,6 +22,26 @@ let currentFilters = {
 let pollTimer = null;
 let fullGraphElements = null;
 let isFocusMode = false;
+let forceFilesView = false;
+let loaderTimeout = null;
+
+function loadValidatedPrefs() {
+    const validViews = ['file', 'folder', 'class'];
+    try {
+        const raw = localStorage.getItem('codelense_graph_prefs');
+        if (!raw) return;
+        const p = JSON.parse(raw);
+        if (validViews.includes(p.view)) {
+            currentView = p.view;
+            currentFilters.view = p.view;
+        }
+        if (typeof p.include_external === 'boolean') currentFilters.include_external = p.include_external;
+        if (typeof p.cycles_only === 'boolean') currentFilters.cycles_only = p.cycles_only;
+        if (typeof p.hubs_only === 'boolean') currentFilters.hubs_only = p.hubs_only;
+        const mw = parseInt(p.min_weight, 10);
+        if (!Number.isNaN(mw) && mw >= 1 && mw <= 10) currentFilters.min_weight = mw;
+    } catch {}
+}
 
 export function init() {
     const root = document.getElementById('graph-module-root');
@@ -30,6 +50,8 @@ export function init() {
     currentProjectId = parseInt(root.dataset.projectId, 10);
     const initialStatus = root.dataset.graphStatus;
 
+    loadValidatedPrefs();
+    setActiveViewButton(currentView);
     setupEventListeners();
     setupAnalyticsTabs();
 
@@ -59,16 +81,21 @@ function setupEventListeners() {
         });
     }
 
+    document.getElementById('btn-retry-build')?.addEventListener('click', () => triggerGraphBuild());
+    document.getElementById('btn-retry-graph')?.addEventListener('click', () => loadGraphData());
+    document.getElementById('btn-show-files')?.addEventListener('click', () => {
+        forceFilesView = true;
+        setActiveViewButton('file');
+        currentView = 'file';
+        currentFilters.view = 'file';
+        loadGraphData();
+    });
+
     // 2. View Switcher (Files | Folders | Classes)
     document.querySelectorAll('.view-btn').forEach(btn => {
-        btn.addEventListener('click', (e) => {
-            document.querySelectorAll('.view-btn').forEach(b => {
-                b.classList.remove('active', 'bg-neu-accent', 'text-white');
-                b.classList.add('text-neu-muted');
-            });
-            btn.classList.add('active', 'bg-neu-accent', 'text-white');
-            btn.classList.remove('text-neu-muted');
-
+        btn.addEventListener('click', () => {
+            if (btn.dataset.view === 'file') forceFilesView = true;
+            setActiveViewButton(btn.dataset.view);
             currentView = btn.dataset.view;
             currentFilters.view = currentView;
             loadGraphData();
@@ -169,6 +196,7 @@ function setupEventListeners() {
 }
 
 async function triggerGraphBuild() {
+    document.getElementById('graph-error-card')?.classList.add('hidden');
     const btn = document.getElementById('btn-build-graph');
     if (btn) {
         btn.disabled = true;
@@ -189,7 +217,7 @@ async function triggerGraphBuild() {
 
         const data = await res.json();
         if (!data.ok) {
-            alert(data.error || 'Failed to start dependency graph generation.');
+            showBuildError(data.error || 'Failed to start dependency graph generation.');
             if (btn) {
                 btn.disabled = false;
                 btn.querySelector('.btn-spinner')?.classList.add('hidden');
@@ -202,17 +230,46 @@ async function triggerGraphBuild() {
         const progContainer = document.getElementById('graph-progress-container');
         if (progContainer) progContainer.classList.remove('hidden');
         document.getElementById('graph-outdated-banner')?.classList.add('hidden');
+        updateGraphStatusBadge('running');
 
         startPolling();
 
     } catch (err) {
         console.error('Trigger build error:', err);
-        alert('Network error starting graph build.');
+        showBuildError('Network error starting graph build.');
         if (btn) {
             btn.disabled = false;
             btn.querySelector('.btn-spinner')?.classList.add('hidden');
             btn.querySelector('.btn-icon')?.classList.remove('hidden');
         }
+    }
+}
+
+function setActiveViewButton(view) {
+    document.querySelectorAll('.view-btn').forEach(b => {
+        const isAct = b.dataset.view === view;
+        b.classList.toggle('active', isAct);
+        b.classList.toggle('bg-neu-accent', isAct);
+        b.classList.toggle('text-white', isAct);
+        b.classList.toggle('text-neu-muted', !isAct);
+    });
+}
+
+function showBuildError(msg) {
+    const card = document.getElementById('graph-error-card');
+    const el = document.getElementById('graph-error-msg');
+    if (el) el.textContent = msg;
+    if (card) card.classList.remove('hidden');
+    window.CodeLens?.showToast(msg, 'error');
+}
+
+function updateGraphStatusBadge(status) {
+    const wrap = document.getElementById('graph-status-badge');
+    if (!wrap) return;
+    const badge = wrap.querySelector('.neu-badge') || wrap;
+    badge.textContent = status.charAt(0).toUpperCase() + status.slice(1);
+    if (badge.classList.contains('neu-badge')) {
+        badge.className = 'neu-badge ' + (status === 'done' ? 'neu-badge--success' : (status === 'running' ? 'neu-badge--warning' : (status === 'failed' ? 'neu-badge--danger' : 'neu-badge--default')));
     }
 }
 
@@ -263,13 +320,17 @@ function startPolling() {
                 document.getElementById('tab-count-cycles').textContent = Number(st.cycle_count || 0).toLocaleString();
                 document.getElementById('tab-count-unresolved').textContent = Number(st.unresolved_import_count || 0).toLocaleString();
 
+                updateGraphStatusBadge('done');
                 loadGraphData();
                 loadAnalyticsData();
+                window.CodeLens?.showToast('Dependency graph built!', 'success');
 
             } else if (st.graph_status === 'failed') {
                 clearInterval(pollTimer);
                 pollTimer = null;
-                alert('Dependency graph build failed: ' + (st.stage || 'Unknown error'));
+                document.getElementById('graph-progress-container')?.classList.add('hidden');
+                updateGraphStatusBadge('failed');
+                showBuildError('Dependency graph build failed: ' + (st.stage || 'Unknown error'));
                 const btn = document.getElementById('btn-build-graph');
                 if (btn) {
                     btn.disabled = false;
@@ -304,13 +365,30 @@ async function loadGraphData() {
 
         if (!json.ok) {
             showLoader(false);
-            showEmptyCanvas('Error Loading Graph', json.error || 'Failed to fetch graph data.');
+            showEmptyCanvas('Error Loading Graph', json.error || 'Failed to fetch graph data.', true);
             return;
         }
 
         const data = json.data;
         const nodes = data.nodes || [];
         const edges = data.edges || [];
+
+        // If file graph has >120 nodes, default to Folders view unless user clicked Show files
+        if (currentFilters.view === 'file' && !forceFilesView && (nodes.length > 120 || (data.total_nodes || 0) > 120)) {
+            currentView = 'folder';
+            currentFilters.view = 'folder';
+            setActiveViewButton('folder');
+            await loadGraphData();
+            const truncBanner = document.getElementById('truncation-notice');
+            const truncMsg = document.getElementById('truncation-msg');
+            const showFilesBtn = document.getElementById('btn-show-files');
+            if (truncBanner && truncMsg) {
+                truncBanner.classList.remove('hidden');
+                truncMsg.textContent = `Large codebase (${data.total_nodes || nodes.length} files) — defaulted to Folders view for readability.`;
+                showFilesBtn?.classList.remove('hidden');
+            }
+            return;
+        }
 
         // Update stat tiles
         const statNodes = document.getElementById('stat-nodes');
@@ -323,13 +401,21 @@ async function loadGraphData() {
         // Truncation banner
         const truncBanner = document.getElementById('truncation-notice');
         const truncMsg = document.getElementById('truncation-msg');
+        const showFilesBtn = document.getElementById('btn-show-files');
         if (truncBanner && truncMsg) {
+            showFilesBtn?.classList.add('hidden');
             if (data.truncated) {
                 truncBanner.classList.remove('hidden');
                 truncMsg.textContent = `Showing top ${nodes.length} of ${data.total_nodes} nodes by PageRank. Use filters to narrow down.`;
             } else {
                 truncBanner.classList.add('hidden');
             }
+        }
+
+        // Show zero-edges notice if nodes exist without any edges
+        const noEdgesNotice = document.getElementById('no-edges-notice');
+        if (noEdgesNotice) {
+            noEdgesNotice.classList.toggle('hidden', !(nodes.length > 0 && edges.length === 0));
         }
 
         if (nodes.length === 0) {
@@ -343,11 +429,11 @@ async function loadGraphData() {
     } catch (err) {
         console.error('Load graph data error:', err);
         showLoader(false);
-        showEmptyCanvas('Network Error', 'Could not communicate with graph data API.');
+        showEmptyCanvas('Network Error', 'Could not communicate with graph data API.', true);
     }
 }
 
-function renderCytoscape(nodes, edges) {
+function renderCytoscape(nodes, edges, retryCount = 0) {
     if (typeof cytoscape === 'undefined') {
         showLoader(false);
         showEmptyCanvas('Cytoscape Not Loaded', 'Please verify your internet connection to load Cytoscape.js CDN.');
@@ -355,7 +441,15 @@ function renderCytoscape(nodes, edges) {
     }
 
     const container = document.getElementById('cy-container');
-    if (!container) return;
+    if (!container) {
+        showLoader(false);
+        return;
+    }
+
+    if ((container.clientWidth === 0 || container.clientHeight === 0) && retryCount < 20) {
+        requestAnimationFrame(() => renderCytoscape(nodes, edges, retryCount + 1));
+        return;
+    }
 
     fullGraphElements = { nodes, edges };
     isFocusMode = false;
@@ -365,52 +459,52 @@ function renderCytoscape(nodes, edges) {
         cy = null;
     }
 
-    cy = cytoscape({
-        container: container,
-        elements: {
-            nodes: nodes,
-            edges: edges,
-        },
-        style: [
-            // Core Node Styling
-            {
-                selector: 'node',
-                style: {
-                    'label': 'data(label)',
-                    'text-valign': 'bottom',
-                    'text-halign': 'center',
-                    'text-margin-y': 4,
-                    'font-size': '10px',
-                    'font-family': 'Plus Jakarta Sans, sans-serif',
-                    'color': '#2D3748',
-                    'text-wrap': 'ellipsis',
-                    'text-max-width': '100px',
-                    'width': 'data(size)',
-                    'height': 'data(size)',
-                    'background-color': '#A0AEC0',
-                    'border-width': 1.5,
-                    'border-color': 'rgba(255,255,255,0.7)',
-                    'transition-property': 'background-color, border-color, border-width, opacity, width, height',
-                    'transition-duration': '0.2s',
-                }
+    const selectedLayout = document.getElementById('layout-select')?.value || 'cose';
+    const initialLayout = (edges.length === 0 || nodes.length < 4)
+        ? { name: 'grid', padding: 40, avoidOverlap: true, animate: false }
+        : getLayoutConfig(selectedLayout);
+
+    try {
+        cy = cytoscape({
+            container: container,
+            elements: {
+                nodes: nodes,
+                edges: edges,
             },
-            // Language-specific Node Colors
-            {
-                selector: 'node[language = "Python"]',
-                style: { 'background-color': '#6C63FF' }
-            },
-            {
-                selector: 'node[language = "JavaScript"]',
-                style: { 'background-color': '#ED8936' }
-            },
-            {
-                selector: 'node[language = "TypeScript"]',
-                style: { 'background-color': '#8B84FF' }
-            },
-            {
-                selector: 'node[language = "PHP"]',
-                style: { 'background-color': '#38B2AC' }
-            },
+            minZoom: 0.15,
+            maxZoom: 2.5,
+            style: [
+                // Core Node Styling
+                {
+                    selector: 'node',
+                    style: {
+                        'label': 'data(label)',
+                        'text-valign': 'bottom',
+                        'text-halign': 'center',
+                        'text-margin-y': 6,
+                        'font-size': '11px',
+                        'min-zoomed-font-size': 8,
+                        'font-family': 'Plus Jakarta Sans, sans-serif',
+                        'color': '#3D4852',
+                        'text-wrap': 'ellipsis',
+                        'text-max-width': '120px',
+                        'width': 'mapData(pagerank, 0, 0.15, 28, 56)',
+                        'height': 'mapData(pagerank, 0, 0.15, 28, 56)',
+                        'opacity': 1,
+                        'background-color': '#6B7280',
+                        'border-width': 2,
+                        'border-color': 'rgba(255,255,255,0.85)',
+                        'transition-property': 'background-color, border-color, border-width, opacity, width, height',
+                        'transition-duration': '0.2s',
+                    }
+                },
+                // Language-specific Node Colors (full opacity)
+                { selector: 'node[language = "Python"]', style: { 'background-color': '#6C63FF' } },
+                { selector: 'node[language = "JavaScript"]', style: { 'background-color': '#ED8936' } },
+                { selector: 'node[language = "TypeScript"]', style: { 'background-color': '#8B84FF' } },
+                { selector: 'node[language = "PHP"]', style: { 'background-color': '#38B2AC' } },
+                { selector: 'node[language = "HTML"]', style: { 'background-color': '#E53E3E' } },
+                { selector: 'node[language = "CSS"]', style: { 'background-color': '#3182CE' } },
             // External Library Nodes
             {
                 selector: 'node[type = "external"]',
@@ -503,13 +597,25 @@ function renderCytoscape(nodes, edges) {
                 style: {
                     'opacity': 0.12,
                 }
+            },
+            // Zoomed-out label hiding (keep hubs and highlighted nodes visible)
+            {
+                selector: 'node.zoom-hide-label',
+                style: {
+                    'label': '',
+                }
             }
         ],
-        layout: getLayoutConfig('cose'),
+        layout: initialLayout,
         wheelSensitivity: 0.25,
     });
 
     setupCytoscapeInteractions();
+    } catch (err) {
+        console.error('Cytoscape render error:', err);
+        showLoader(false);
+        showEmptyCanvas('Render Error', 'Could not render dependency graph layout.', true);
+    }
 }
 
 function getLayoutConfig(name) {
@@ -557,18 +663,40 @@ function runLayout(name) {
     if (!cy) return;
     showLoader(true);
     setTimeout(() => {
-        const layout = cy.layout(getLayoutConfig(name));
-        layout.one('layoutstop', () => {
+        try {
+            const layout = cy.layout(getLayoutConfig(name));
+            layout.one('layoutstop', () => {
+                try {
+                    cy.resize();
+                    cy.fit(undefined, 40);
+                    if (cy.zoom() > 1.5) {
+                        cy.zoom(1.5);
+                        cy.center();
+                    }
+                } finally {
+                    showLoader(false);
+                }
+            });
+            layout.run();
+        } catch (err) {
+            console.error('Layout error:', err);
             showLoader(false);
-            cy.fit(30);
-        });
-        layout.run();
+        }
     }, 50);
 }
 
 function setupCytoscapeInteractions() {
     cy.one('layoutstop', () => {
-        showLoader(false);
+        try {
+            cy.resize();
+            cy.fit(undefined, 40);
+            if (cy.zoom() > 1.5) {
+                cy.zoom(1.5);
+                cy.center();
+            }
+        } finally {
+            showLoader(false);
+        }
     });
 
     // 1. Click Node -> Highlight neighbours and inspect
@@ -600,6 +728,18 @@ function setupCytoscapeInteractions() {
     cy.on('mouseover', 'node', function(evt) {
         evt.target.css('cursor', 'pointer');
     });
+
+    // 5. Zoom-out label decluttering
+    const updateZoomLabels = () => {
+        if (!cy) return;
+        const zoomedOut = cy.zoom() < 0.75;
+        cy.nodes().forEach(n => {
+            const keep = !zoomedOut || n.data('is_hub') === 1 || n.hasClass('highlighted');
+            n.toggleClass('zoom-hide-label', !keep);
+        });
+    };
+    cy.on('zoom', updateZoomLabels);
+    cy.one('layoutstop', updateZoomLabels);
 }
 
 function highlightNodeAndNeighbours(node) {
@@ -690,10 +830,15 @@ async function inspectNode(node) {
     }
 
     // Network Metrics
+    const fi = Number(ndata.fan_in || 0);
+    const fo = Number(ndata.fan_out || 0);
+    const inst = ndata.instability !== undefined ? Number(ndata.instability) : (fi + fo > 0 ? fo / (fi + fo) : 0);
     document.getElementById('insp-pagerank').textContent = (ndata.pagerank || 0).toFixed(4);
     document.getElementById('insp-depth').textContent = ndata.depth !== undefined ? ndata.depth : '-';
-    document.getElementById('insp-fanin').textContent = ndata.fan_in || 0;
-    document.getElementById('insp-fanout').textContent = ndata.fan_out || 0;
+    document.getElementById('insp-fanin').textContent = fi;
+    document.getElementById('insp-fanout').textContent = fo;
+    const instEl = document.getElementById('insp-instability');
+    if (instEl) instEl.textContent = inst.toFixed(2);
 
     // Fetch Full Details from API
     try {
@@ -791,7 +936,7 @@ function renderNodeDetailsData(data) {
     if (openExplorer) {
         if (data.node_type === 'file' && data.file) {
             openExplorer.classList.remove('hidden');
-            openExplorer.href = `project.php?id=${currentProjectId}&module=explorer&file_id=${data.file.id}`;
+            openExplorer.href = `project.php?id=${currentProjectId}&module=explorer&file=${data.file.id}`;
         } else {
             openExplorer.classList.add('hidden');
         }
@@ -851,7 +996,9 @@ async function loadAnalyticsData() {
     try {
         const res = await fetch(`api/graph-cycles.php?project_id=${currentProjectId}`);
         const json = await res.json();
-        if (!json.ok) return;
+        if (!res.ok || !json.ok) {
+            throw new Error(json.error || `HTTP ${res.status}`);
+        }
 
         const data = json.data;
         renderCyclesList(data.cycles || []);
@@ -861,7 +1008,19 @@ async function loadAnalyticsData() {
 
     } catch (err) {
         console.error('Load analytics data error:', err);
+        renderAnalyticsError(err.message || 'Failed to load analytics.');
     }
+}
+
+function renderAnalyticsError(msg) {
+    const errHtml = `<div class="flex items-center justify-between gap-2 text-xs text-neu-danger py-3"><span>⚠️ ${escapeHtml(msg)}</span><button type="button" class="neu-btn neu-btn--secondary py-1 px-2.5 text-xs btn-retry-analytics">Retry</button></div>`;
+    const cycles = document.getElementById('cycles-list');
+    if (cycles) cycles.innerHTML = errHtml;
+    [['hubs-table-body', 7], ['unresolved-table-body', 4], ['external-table-body', 2]].forEach(([id, cols]) => {
+        const tb = document.getElementById(id);
+        if (tb) tb.innerHTML = `<tr><td colspan="${cols}" class="py-3 px-3">${errHtml}</td></tr>`;
+    });
+    document.querySelectorAll('.btn-retry-analytics').forEach(b => b.addEventListener('click', loadAnalyticsData));
 }
 
 function renderCyclesList(cycles) {
@@ -1047,16 +1206,28 @@ function exportGraphPng() {
 function showLoader(visible) {
     const loader = document.getElementById('cy-loader');
     if (loader) loader.classList.toggle('hidden', !visible);
+    if (loaderTimeout) {
+        clearTimeout(loaderTimeout);
+        loaderTimeout = null;
+    }
+    if (visible) {
+        loaderTimeout = setTimeout(() => {
+            if (loader) loader.classList.add('hidden');
+            loaderTimeout = null;
+        }, 8000);
+    }
 }
 
-function showEmptyCanvas(title, desc) {
+function showEmptyCanvas(title, desc, showRetry = false) {
     const empty = document.getElementById('cy-empty');
     if (empty) {
         empty.classList.remove('hidden');
         const t = document.getElementById('cy-empty-title');
         const d = document.getElementById('cy-empty-desc');
+        const r = document.getElementById('btn-retry-graph');
         if (t) t.textContent = title;
         if (d) d.textContent = desc;
+        if (r) r.classList.toggle('hidden', !showRetry);
     }
 }
 

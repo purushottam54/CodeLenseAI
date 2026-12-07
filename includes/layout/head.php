@@ -59,8 +59,8 @@
   </script>
 
   <!-- Design system + page styles -->
-  <link rel="stylesheet" href="<?= asset('css/neumorphism.css') ?>">
-  <link rel="stylesheet" href="<?= asset('css/app.css') ?>">
+  <link rel="stylesheet" href="<?= asset('css/neumorphism.css') ?>?v=<?= @filemtime(ASSETS_PATH . '/css/neumorphism.css') ?: '1' ?>">
+  <link rel="stylesheet" href="<?= asset('css/app.css') ?>?v=<?= @filemtime(ASSETS_PATH . '/css/app.css') ?: '1' ?>">
 
   <?php // Page-specific head content (optional CDN libs etc.)
   if (!empty($headExtra)) echo $headExtra;
